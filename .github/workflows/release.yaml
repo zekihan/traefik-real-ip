@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   decide:
-    uses: zekihan/release-workflows/.github/workflows/decide.yaml@73cd4fab1ac5e091ed41f28e3a701e642f9b7536 # main
+    uses: zekihan/release-workflows/.github/workflows/decide.yaml@2a93632f4084531318021b38d737d441c2f9ce6d # main
     permissions:
       contents: read
       actions: read
@@ -30,7 +30,7 @@ jobs:
       - decide
       - checks
     if: ${{ startsWith(github.ref, 'refs/tags/v') }}
-    uses: zekihan/release-workflows/.github/workflows/release.yaml@73cd4fab1ac5e091ed41f28e3a701e642f9b7536 # main
+    uses: zekihan/release-workflows/.github/workflows/release.yaml@2a93632f4084531318021b38d737d441c2f9ce6d # main
     permissions:
       contents: write
       packages: write
