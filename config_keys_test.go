@@ -109,6 +109,61 @@ func TestNewWarnsWhenEdgeOneTrustIsEnabled(t *testing.T) {
 	}
 }
 
+func TestNewLogsXForwardedForAppendNotice(t *testing.T) {
+	for _, test := range []struct {
+		name        string
+		mode        string
+		scopedTrust bool
+		wantNotice  bool
+	}{
+		{name: "append", mode: XForwardedForModeAppend, scopedTrust: false, wantNotice: false},
+		{name: "default", mode: "", scopedTrust: false, wantNotice: false},
+		{name: "replace", mode: XForwardedForModeReplace, scopedTrust: false, wantNotice: true},
+		{name: "scoped", mode: XForwardedForModeAppend, scopedTrust: true, wantNotice: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			config := CreateConfig()
+			config.TrustCloudFlare = false
+			config.ScopedTrust = test.scopedTrust
+			config.XForwardedForMode = test.mode
+
+			logFile, err := os.CreateTemp(t.TempDir(), "startup.log")
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			stdout := os.Stdout
+
+			t.Cleanup(func() {
+				os.Stdout = stdout
+
+				closeErr := logFile.Close()
+				if closeErr != nil {
+					t.Error(closeErr)
+				}
+			})
+
+			os.Stdout = logFile
+			handler, err := New(t.Context(), http.NotFoundHandler(), config, "test")
+			os.Stdout = stdout
+
+			if handler == nil || err != nil {
+				t.Fatalf("New returned handler %T, error %v", handler, err)
+			}
+
+			logs, err := os.ReadFile(logFile.Name())
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			const notice = `level=INFO msg="Traefik appends the peer address to X-Forwarded-For`
+			if got := strings.Contains(string(logs), notice); got != test.wantNotice {
+				t.Errorf("notice present = %t, want %t. Logs: %s", got, test.wantNotice, logs)
+			}
+		})
+	}
+}
+
 func TestNewRejectsUnknownConfigKeys(t *testing.T) {
 	config := CreateConfig()
 	config.Unknown = map[string]any{
