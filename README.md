@@ -83,7 +83,7 @@ http:
 | `logLevel`          | string           | `info`   | Log level (debug, info, warn, error)                                                                        |
 | `denyUntrusted`     | boolean          | `false`  | Deny requests from untrusted IPs with 403 Forbidden                                                         |
 | `panicPolicy`       | string           | `legacy-retry` | Panic handling: `legacy-retry` preserves retries; `propagate` prevents middleware replay (see below) |
-| `xForwardedForMode` | string           | `append` | How to write `X-Forwarded-For`: `append` preserves proxy hops; `replace` writes only the resolved client IP |
+| `xForwardedForMode` | string           | `append` | How to write `X-Forwarded-For`: `append` preserves proxy hops; `replace` writes only the resolved client IP, but [Traefik appends the peer address](#forwarding-a-single-client-ip) by default |
 | `scopedTrust`       | boolean          | `false`  | Per-header trust and identity-header stripping (see [Scoped trust](#scoped-trust))                          |
 | `forwardedTrustedIPs` | array of strings | `[]`   | Scoped mode: peers allowed to send `X-Real-IP` / `X-Forwarded-For`                                          |
 | `cloudflareTrustedIPs` | array of strings | `[]`  | Scoped mode: extra peers (for example `cloudflared`) allowed to send `Cf-Connecting-Ip`                     |
@@ -112,6 +112,34 @@ Each remote response is limited to 1 MiB after HTTP decompression, lines shorter
 can contain at most 4,096 unique ranges. Empty, malformed, oversized, or default-route lists are rejected in full,
 including `0.0.0.0/0`, `::/0`, and IPv4-mapped equivalents such as `::ffff:0:0/96`. These validation limits apply to
 remote providers; custom `trustedIPs` retain their existing behavior.
+
+### Forwarding a Single Client IP
+
+`xForwardedForMode: replace` and `scopedTrust: true` set `X-Forwarded-For` to the resolved client IP. Traefik then
+appends the address of its immediate peer (for example, a Cloudflare edge) when it proxies the request, so by default
+the backend receives `<client IP>, <peer IP>`. The plugin runs before that step and cannot prevent it.
+
+To send only the client IP, set `notAppendXForwardedFor` in the static configuration of every entrypoint that uses
+the plugin, then restart Traefik:
+
+```yaml
+# Static configuration
+entryPoints:
+  websecure:
+    address: :443
+    forwardedHeaders:
+      notAppendXForwardedFor: true
+```
+
+> [!WARNING]
+> Use the entrypoint option. `global.notAppendXForwardedFor` is accepted but has no effect in Traefik v3.8.3.
+
+> [!NOTE]
+> The option applies to every router on the entrypoint. Backends behind routers without this plugin no longer receive
+> the peer address in `X-Forwarded-For`. In `append` mode, the immediate peer is no longer added either.
+
+The plugin logs a reminder at `info` level on startup when either setting is enabled. It cannot read Traefik's
+static configuration, so the message also appears when the entrypoint is already configured.
 
 ## How It Works
 
@@ -187,7 +215,8 @@ Trusted proxies must strip or overwrite those headers as well. `xForwardedForMod
 the outgoing header. `append` retains
 incoming entries, including an untrusted prefix; downstream consumers must not treat every
 retained entry as authoritative. Use `replace` when a downstream consumer requires a single
-resolved client address.
+resolved client address, together with the entrypoint option described in
+[Forwarding a Single Client IP](#forwarding-a-single-client-ip).
 
 Malformed identity headers return a fixed response without echoing their values. Validation
 diagnostics are emitted only at debug level, contain header lengths rather than raw values,
@@ -255,7 +284,8 @@ Every other peer is its own client address. After resolution the plugin removes 
 assertion (`Cf-Connecting-Ip`, `Cf-Connecting-Ipv6`, `Cf-Pseudo-Ipv4`, `Eo-Connecting-Ip`,
 `True-Client-Ip`, `X-Client-Ip`, `X-Cluster-Client-Ip`, `X-Original-Forwarded-For`,
 `Fastly-Client-Ip`, `Forwarded`, `X-Is-Trusted` and the edge-secret header) and writes the
-resolved address as the only `X-Real-IP` and `X-Forwarded-For` value. Header removal is
+resolved address as the only `X-Real-IP` and `X-Forwarded-For` value. Traefik still appends the peer
+address unless [the entrypoint disables it](#forwarding-a-single-client-ip). Header removal is
 case-insensitive and includes underscore spellings of these names. Legacy mode also removes
 aliases of the three headers it rewrites: `X-Is-Trusted`, `X-Real-IP` and `X-Forwarded-For`.
 `trustLocal` is ignored and `trustedIPs` is rejected in scoped mode.
