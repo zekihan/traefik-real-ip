@@ -196,8 +196,6 @@ func New(
 		)
 	}
 
-	ipResolver.logXForwardedForNotice(ctx)
-
 	if config.ScopedTrust {
 		return newScopedResolver(ctx, ipResolver, config)
 	}
@@ -283,20 +281,6 @@ func New(
 
 func (resolver *IPResolver) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 	resolver.serveHTTP(rw, req, nil)
-}
-
-// logXForwardedForNotice runs without checking Traefik's setting because plugins
-// cannot read the static configuration.
-func (resolver *IPResolver) logXForwardedForNotice(ctx context.Context) {
-	if !resolver.conf.ScopedTrust && resolver.conf.XForwardedForMode != XForwardedForModeReplace {
-		return
-	}
-
-	resolver.logger.InfoContext(
-		ctx,
-		"Traefik appends the peer address to X-Forwarded-For after this middleware runs. "+
-			"To forward only the client IP, set forwardedHeaders.notAppendXForwardedFor: true on the entrypoint.",
-	)
 }
 
 func (resolver *IPResolver) serveHTTP(rw http.ResponseWriter, req *http.Request, ip net.IP) {

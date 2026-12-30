@@ -138,9 +138,6 @@ entryPoints:
 > The option applies to every router on the entrypoint. Backends behind routers without this plugin no longer receive
 > the peer address in `X-Forwarded-For`. In `append` mode, the immediate peer is no longer added either.
 
-The plugin logs a reminder at `info` level on startup when either setting is enabled. It cannot read Traefik's
-static configuration, so the message also appears when the entrypoint is already configured.
-
 ## How It Works
 
 1. The plugin extracts the source IP from the incoming request
