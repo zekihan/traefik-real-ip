@@ -4,14 +4,75 @@ import (
 	"bytes"
 	"errors"
 	"log/slog"
+	"os"
 	"strings"
+	"sync"
 	"testing"
 )
+
+func captureStartupLogs(t *testing.T, start func()) string {
+	t.Helper()
+
+	logFile, err := os.CreateTemp(t.TempDir(), "startup.log")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	stdout := os.Stdout
+	os.Stdout = logFile
+
+	defer func() {
+		os.Stdout = stdout
+
+		closeErr := logFile.Close()
+		if closeErr != nil {
+			t.Error(closeErr)
+		}
+	}()
+
+	start()
+
+	logs, err := os.ReadFile(logFile.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return string(logs)
+}
 
 func TestNewPluginLogger(t *testing.T) {
 	logger := NewPluginLogger(t.Context(), "test-plugin", LogLevelDebug)
 	if logger.pluginName != "test-plugin" {
 		t.Errorf("Expected pluginName to be 'test-plugin', got '%s'", logger.pluginName)
+	}
+}
+
+func TestNewPluginLogger_InvalidLevelWarning(t *testing.T) {
+	logs := captureStartupLogs(t, func() {
+		NewPluginLogger(t.Context(), "test", "invalid-level")
+	})
+
+	if strings.Count(logs, "level=") != 1 || !strings.Contains(logs, "level=WARN") ||
+		!strings.Contains(logs, "configuredLevel=invalid-level") {
+		t.Errorf("expected one warning level and a separate configured level, got %s", logs)
+	}
+}
+
+func TestPluginLogger_PreservesSharedArguments(t *testing.T) {
+	logger := NewPluginLogger(t.Context(), "test", LogLevelInfo)
+	args := []any{slog.String("source", "fixture"), "reserved"}
+
+	var group sync.WaitGroup
+	for range 2 {
+		group.Go(func() {
+			logger.Info("Loading", args[:1]...)
+		})
+	}
+
+	group.Wait()
+
+	if args[1] != "reserved" {
+		t.Errorf("logging overwrote the next caller argument with %v", args[1])
 	}
 }
 

@@ -44,7 +44,11 @@ func NewPluginLogger(ctx context.Context, pluginName, logLevelStr string) *Plugi
 		pluginName: pluginName,
 	}
 	if invalidLevel {
-		logger.WarnContext(ctx, "Invalid log level, using info", slog.String("level", logLevelStr))
+		logger.WarnContext(
+			ctx,
+			"Invalid log level, using info",
+			slog.String("configuredLevel", logLevelStr),
+		)
 	}
 
 	return logger
@@ -101,8 +105,10 @@ func ErrorAttrWithoutStack(val any) slog.Attr {
 // Log writes msg at level and appends a plugin attribute. Attribute arguments are
 // passed through to slog.
 func (l *PluginLogger) Log(ctx context.Context, level slog.Level, msg string, args ...any) {
-	args = append(args, slog.String("plugin", l.pluginName))
-	l.logger.Log(ctx, level, msg, args...)
+	attrs := make([]any, len(args)+1)
+	copy(attrs, args)
+	attrs[len(args)] = slog.String("plugin", l.pluginName)
+	l.logger.Log(ctx, level, msg, attrs...)
 }
 
 // DebugContext logs at [LevelDebug].
