@@ -277,8 +277,8 @@ func TestReadResponseCIDRs_ReadError(t *testing.T) {
 	}
 
 	_, err := resolver.readResponseCIDRs(t.Context(), resp, "test", "http://example.com")
-	if err == nil {
-		t.Fatal("expected error from bad body reader, got nil")
+	if !errors.Is(err, errSimulatedRead) || errors.Is(err, ErrRemoteIPProviderData) {
+		t.Fatalf("expected a body read error, got %v", err)
 	}
 }
 
@@ -341,6 +341,10 @@ func TestGetProviderIPs_FailedLoadsRemainRetryable(t *testing.T) {
 			ips, err := resolver.getProviderIPs(t.Context(), provider)
 			if err == nil || len(ips) != 0 || len(provider.cache.ips) != 0 {
 				t.Fatalf("invalid response published: %v, %v", ips, err)
+			}
+
+			if !errors.Is(err, ErrRemoteIPProviderData) {
+				t.Errorf("expected ErrRemoteIPProviderData, got %.160v", err)
 			}
 
 			if got := requests.Load(); got != 1 {
@@ -565,6 +569,10 @@ func TestReadResponseCIDRs_EntryAndLineLimits(t *testing.T) {
 					len(ips),
 					err,
 				)
+			}
+
+			if test.wantError && !errors.Is(err, ErrRemoteIPProviderData) {
+				t.Errorf("expected ErrRemoteIPProviderData, got %v", err)
 			}
 		})
 	}

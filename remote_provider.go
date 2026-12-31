@@ -370,7 +370,12 @@ func (resolver *IPResolver) parseCIDRs(
 				slog.Any("error", err),
 			)
 
-			return nil, fmt.Errorf("error parsing CIDR %s: %w", cidr, err)
+			return nil, fmt.Errorf(
+				"%w: error parsing CIDR %s: %w",
+				ErrRemoteIPProviderData,
+				cidr,
+				err,
+			)
 		}
 
 		// A default route cannot identify a CDN and would authorize every source address.
@@ -389,6 +394,10 @@ func (resolver *IPResolver) parseCIDRs(
 	}
 
 	err := scanner.Err()
+	if errors.Is(err, bufio.ErrTooLong) {
+		err = fmt.Errorf("%w: %w", ErrRemoteIPProviderData, err)
+	}
+
 	if err != nil {
 		return nil, fmt.Errorf("reading %s CIDRs: %w", providerName, err)
 	}
