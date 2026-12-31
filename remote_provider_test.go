@@ -363,11 +363,13 @@ func TestGetProviderIPs_FailedLoadsRemainRetryable(t *testing.T) {
 
 func TestGetProviderIPs_RetriesTruncatedBody(t *testing.T) {
 	for _, test := range []struct {
-		name string
-		body string
+		name    string
+		body    string
+		timeout bool
 	}{
-		{name: "after a CIDR", body: "198.51.100.0/24\n"},
-		{name: "within a CIDR", body: "198.51.100.0/24\n203.0.11"},
+		{name: "after a CIDR", body: "198.51.100.0/24\n", timeout: false},
+		{name: "within a CIDR", body: "198.51.100.0/24\n203.0.11", timeout: false},
+		{name: "body timeout", body: "198.51.100.0/24\n", timeout: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var requests atomic.Int32
@@ -377,6 +379,17 @@ func TestGetProviderIPs_RetriesTruncatedBody(t *testing.T) {
 					if requests.Add(1) == 1 {
 						w.Header().Set("Content-Length", "128")
 						_, _ = io.WriteString(w, test.body)
+
+						if test.timeout {
+							err := http.NewResponseController(w).Flush()
+							if err != nil {
+								t.Errorf("flush partial response: %v", err)
+
+								return
+							}
+
+							<-r.Context().Done()
+						}
 
 						return
 					}

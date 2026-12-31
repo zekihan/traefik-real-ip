@@ -275,8 +275,11 @@ func (resolver *IPResolver) fetchCIDRs(
 
 	if resp.StatusCode == http.StatusOK {
 		ips, readErr := resolver.readResponseCIDRs(ctx, resp, providerName, url)
+		// The per-attempt timeout covers body reads as well as response headers.
+		retry := errors.Is(readErr, io.ErrUnexpectedEOF) ||
+			(errors.Is(readErr, context.DeadlineExceeded) && ctx.Err() == nil)
 
-		return ips, errors.Is(readErr, io.ErrUnexpectedEOF), readErr
+		return ips, retry, readErr
 	}
 
 	err = fmt.Errorf("%w: %s", ErrRemoteIPProviderHTTPStatus, resp.Status)
