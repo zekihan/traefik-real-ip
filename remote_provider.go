@@ -206,7 +206,7 @@ func (resolver *IPResolver) fetchCIDRsWithRetry(
 				"Retrying request",
 				slog.String("provider", providerName),
 				slog.String("url", url),
-				slog.Int("attempt", attempt),
+				slog.Int("attempt", attempt+1),
 				slog.Duration("delay", delay),
 			)
 
@@ -236,7 +236,7 @@ func (resolver *IPResolver) fetchCIDRsWithRetry(
 
 	return nil, fmt.Errorf(
 		"error fetching %s IPs after %d retries: %w",
-		providerName, maxRetries+1, lastErr,
+		providerName, maxRetries, lastErr,
 	)
 }
 
@@ -251,7 +251,7 @@ func (resolver *IPResolver) fetchCIDRs(
 	if err != nil {
 		resolver.logger.WarnContext(
 			ctx,
-			"Request failed, will retry",
+			"Provider request failed",
 			slog.String("provider", providerName),
 			slog.String("url", url),
 			slog.Int("attempt", attempt),
@@ -275,8 +275,11 @@ func (resolver *IPResolver) fetchCIDRs(
 
 	if resp.StatusCode == http.StatusOK {
 		ips, readErr := resolver.readResponseCIDRs(ctx, resp, providerName, url)
+		// The per-attempt timeout covers body reads as well as response headers.
+		retry := errors.Is(readErr, io.ErrUnexpectedEOF) ||
+			(errors.Is(readErr, context.DeadlineExceeded) && ctx.Err() == nil)
 
-		return ips, errors.Is(readErr, io.ErrUnexpectedEOF), readErr
+		return ips, retry, readErr
 	}
 
 	err = fmt.Errorf("%w: %s", ErrRemoteIPProviderHTTPStatus, resp.Status)
@@ -295,9 +298,10 @@ func (resolver *IPResolver) fetchCIDRs(
 
 	resolver.logger.WarnContext(
 		ctx,
-		"Non-OK status, retrying",
+		"Non-OK status",
 		slog.String("provider", providerName),
 		slog.String("url", url),
+		slog.Int("attempt", attempt),
 		slog.Int("statusCode", resp.StatusCode),
 	)
 
@@ -370,7 +374,12 @@ func (resolver *IPResolver) parseCIDRs(
 				slog.Any("error", err),
 			)
 
-			return nil, fmt.Errorf("error parsing CIDR %s: %w", cidr, err)
+			return nil, fmt.Errorf(
+				"%w: error parsing CIDR %s: %w",
+				ErrRemoteIPProviderData,
+				cidr,
+				err,
+			)
 		}
 
 		// A default route cannot identify a CDN and would authorize every source address.
@@ -389,6 +398,10 @@ func (resolver *IPResolver) parseCIDRs(
 	}
 
 	err := scanner.Err()
+	if errors.Is(err, bufio.ErrTooLong) {
+		err = fmt.Errorf("%w: %w", ErrRemoteIPProviderData, err)
+	}
+
 	if err != nil {
 		return nil, fmt.Errorf("reading %s CIDRs: %w", providerName, err)
 	}

@@ -9,6 +9,46 @@ import (
 	"testing"
 )
 
+func TestNew_ReusedConfigKeepsForwardingModePerHandler(t *testing.T) {
+	cfg := CreateConfig()
+	cfg.TrustCloudFlare = false
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(XForwardedFor, r.Header.Get(XForwardedFor))
+	})
+
+	preserve, err := New(t.Context(), next, cfg, "append")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cfg.XForwardedForMode = XForwardedForModeReplace
+
+	replace, err := New(t.Context(), next, cfg, "replace")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const chain = "198.51.100.7, 127.0.0.2"
+	for _, test := range []struct {
+		handler http.Handler
+		want    string
+	}{
+		{preserve, chain},
+		{replace, "198.51.100.7"},
+	} {
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", http.NoBody)
+		req.RemoteAddr = "127.0.0.1:1234"
+		req.Header.Set(XForwardedFor, chain)
+
+		recorder := httptest.NewRecorder()
+		test.handler.ServeHTTP(recorder, req)
+
+		if got := recorder.Header().Get(XForwardedFor); got != test.want {
+			t.Errorf("X-Forwarded-For = %q, want %q", got, test.want)
+		}
+	}
+}
+
 func TestNew_EmptyEdgeOneProviderRecovers(t *testing.T) {
 	var ready atomic.Bool
 

@@ -175,9 +175,12 @@ func New(
 		return nil, configErr
 	}
 
+	// Request handling reads only scalar options. Keep their validated values
+	// even if the caller reuses the config to create another middleware.
+	settings := *config
 	ipResolver := &IPResolver{
 		next: next,
-		conf: config,
+		conf: &settings,
 		name: name, logger: nil, trustedIPNets: nil, scoped: nil,
 	}
 

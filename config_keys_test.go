@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -67,37 +66,15 @@ func TestNewWarnsWhenEdgeOneTrustIsEnabled(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			logFile, err := os.CreateTemp(t.TempDir(), "startup.log")
-			if err != nil {
-				t.Fatal(err)
-			}
-
-			stdout := os.Stdout
-
-			t.Cleanup(func() {
-				os.Stdout = stdout
-
-				closeErr := logFile.Close()
-				if closeErr != nil {
-					t.Error(closeErr)
+			logs := captureStartupLogs(t, func() {
+				handler, err := New(t.Context(), http.NotFoundHandler(), config, "test")
+				if handler == nil || err != nil {
+					t.Fatalf("New returned handler %T, error %v", handler, err)
 				}
 			})
 
-			os.Stdout = logFile
-			handler, err := New(t.Context(), http.NotFoundHandler(), config, "test")
-			os.Stdout = stdout
-
-			if handler == nil || err != nil {
-				t.Fatalf("New returned handler %T, error %v", handler, err)
-			}
-
-			logs, err := os.ReadFile(logFile.Name())
-			if err != nil {
-				t.Fatal(err)
-			}
-
 			const warning = `level=WARN msg="trustEdgeOne and thrustEdgeOne are deprecated`
-			if got := strings.Contains(string(logs), warning); got != test.wantWarning {
+			if got := strings.Contains(logs, warning); got != test.wantWarning {
 				t.Errorf(
 					"EdgeOne warning present = %t, want %t. Logs: %s",
 					got,

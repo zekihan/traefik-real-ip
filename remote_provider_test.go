@@ -207,17 +207,21 @@ func runHTTPErrorTests(
 	errorTests := []struct {
 		name       string
 		statusCode int
+		retries    int32
 	}{
-		{"404 Not Found", http.StatusNotFound},
-		{"500 Internal Server Error", http.StatusInternalServerError},
-		{"403 Forbidden", http.StatusForbidden},
+		{"404 Not Found", http.StatusNotFound, 0},
+		{"500 Internal Server Error", http.StatusInternalServerError, maxRetries},
+		{"403 Forbidden", http.StatusForbidden, 0},
 	}
 
 	for _, tt := range errorTests {
 		errCase := tt
 		t.Run(errCase.name, func(t *testing.T) {
+			var requests atomic.Int32
+
 			server := httptest.NewServer(
 				http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					requests.Add(1)
 					w.WriteHeader(errCase.statusCode)
 
 					_, err := w.Write([]byte("Error response"))
@@ -229,8 +233,18 @@ func runHTTPErrorTests(
 			defer server.Close()
 
 			_, err := fetch(t.Context(), server.URL)
-			if err == nil {
-				t.Errorf("Expected error for status code %d but got none", errCase.statusCode)
+			if !errors.Is(err, ErrRemoteIPProviderHTTPStatus) {
+				t.Fatalf("expected HTTP status error, got %v", err)
+			}
+
+			retries := requests.Load() - 1
+			if retries != errCase.retries {
+				t.Errorf("got %d retries, want %d", retries, errCase.retries)
+			}
+
+			if retries > 0 &&
+				!strings.Contains(err.Error(), fmt.Sprintf("after %d retries", retries)) {
+				t.Errorf("made %d retries, got error %q", retries, err)
 			}
 		})
 	}
@@ -277,8 +291,8 @@ func TestReadResponseCIDRs_ReadError(t *testing.T) {
 	}
 
 	_, err := resolver.readResponseCIDRs(t.Context(), resp, "test", "http://example.com")
-	if err == nil {
-		t.Fatal("expected error from bad body reader, got nil")
+	if !errors.Is(err, errSimulatedRead) || errors.Is(err, ErrRemoteIPProviderData) {
+		t.Fatalf("expected a body read error, got %v", err)
 	}
 }
 
@@ -343,6 +357,10 @@ func TestGetProviderIPs_FailedLoadsRemainRetryable(t *testing.T) {
 				t.Fatalf("invalid response published: %v, %v", ips, err)
 			}
 
+			if !errors.Is(err, ErrRemoteIPProviderData) {
+				t.Errorf("expected ErrRemoteIPProviderData, got %.160v", err)
+			}
+
 			if got := requests.Load(); got != 1 {
 				t.Fatalf("expected no automatic retries for invalid data, got %d requests", got)
 			}
@@ -359,11 +377,13 @@ func TestGetProviderIPs_FailedLoadsRemainRetryable(t *testing.T) {
 
 func TestGetProviderIPs_RetriesTruncatedBody(t *testing.T) {
 	for _, test := range []struct {
-		name string
-		body string
+		name    string
+		body    string
+		timeout bool
 	}{
-		{name: "after a CIDR", body: "198.51.100.0/24\n"},
-		{name: "within a CIDR", body: "198.51.100.0/24\n203.0.11"},
+		{name: "after a CIDR", body: "198.51.100.0/24\n", timeout: false},
+		{name: "within a CIDR", body: "198.51.100.0/24\n203.0.11", timeout: false},
+		{name: "body timeout", body: "198.51.100.0/24\n", timeout: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var requests atomic.Int32
@@ -373,6 +393,17 @@ func TestGetProviderIPs_RetriesTruncatedBody(t *testing.T) {
 					if requests.Add(1) == 1 {
 						w.Header().Set("Content-Length", "128")
 						_, _ = io.WriteString(w, test.body)
+
+						if test.timeout {
+							err := http.NewResponseController(w).Flush()
+							if err != nil {
+								t.Errorf("flush partial response: %v", err)
+
+								return
+							}
+
+							<-r.Context().Done()
+						}
 
 						return
 					}
@@ -565,6 +596,10 @@ func TestReadResponseCIDRs_EntryAndLineLimits(t *testing.T) {
 					len(ips),
 					err,
 				)
+			}
+
+			if test.wantError && !errors.Is(err, ErrRemoteIPProviderData) {
+				t.Errorf("expected ErrRemoteIPProviderData, got %v", err)
 			}
 		})
 	}
