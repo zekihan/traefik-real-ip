@@ -207,17 +207,21 @@ func runHTTPErrorTests(
 	errorTests := []struct {
 		name       string
 		statusCode int
+		retries    int32
 	}{
-		{"404 Not Found", http.StatusNotFound},
-		{"500 Internal Server Error", http.StatusInternalServerError},
-		{"403 Forbidden", http.StatusForbidden},
+		{"404 Not Found", http.StatusNotFound, 0},
+		{"500 Internal Server Error", http.StatusInternalServerError, maxRetries},
+		{"403 Forbidden", http.StatusForbidden, 0},
 	}
 
 	for _, tt := range errorTests {
 		errCase := tt
 		t.Run(errCase.name, func(t *testing.T) {
+			var requests atomic.Int32
+
 			server := httptest.NewServer(
 				http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					requests.Add(1)
 					w.WriteHeader(errCase.statusCode)
 
 					_, err := w.Write([]byte("Error response"))
@@ -229,8 +233,18 @@ func runHTTPErrorTests(
 			defer server.Close()
 
 			_, err := fetch(t.Context(), server.URL)
-			if err == nil {
-				t.Errorf("Expected error for status code %d but got none", errCase.statusCode)
+			if !errors.Is(err, ErrRemoteIPProviderHTTPStatus) {
+				t.Fatalf("expected HTTP status error, got %v", err)
+			}
+
+			retries := requests.Load() - 1
+			if retries != errCase.retries {
+				t.Errorf("got %d retries, want %d", retries, errCase.retries)
+			}
+
+			if retries > 0 &&
+				!strings.Contains(err.Error(), fmt.Sprintf("after %d retries", retries)) {
+				t.Errorf("made %d retries, got error %q", retries, err)
 			}
 		})
 	}

@@ -206,7 +206,7 @@ func (resolver *IPResolver) fetchCIDRsWithRetry(
 				"Retrying request",
 				slog.String("provider", providerName),
 				slog.String("url", url),
-				slog.Int("attempt", attempt),
+				slog.Int("attempt", attempt+1),
 				slog.Duration("delay", delay),
 			)
 
@@ -236,7 +236,7 @@ func (resolver *IPResolver) fetchCIDRsWithRetry(
 
 	return nil, fmt.Errorf(
 		"error fetching %s IPs after %d retries: %w",
-		providerName, maxRetries+1, lastErr,
+		providerName, maxRetries, lastErr,
 	)
 }
 
@@ -251,7 +251,7 @@ func (resolver *IPResolver) fetchCIDRs(
 	if err != nil {
 		resolver.logger.WarnContext(
 			ctx,
-			"Request failed, will retry",
+			"Provider request failed",
 			slog.String("provider", providerName),
 			slog.String("url", url),
 			slog.Int("attempt", attempt),
@@ -298,9 +298,10 @@ func (resolver *IPResolver) fetchCIDRs(
 
 	resolver.logger.WarnContext(
 		ctx,
-		"Non-OK status, retrying",
+		"Non-OK status",
 		slog.String("provider", providerName),
 		slog.String("url", url),
+		slog.Int("attempt", attempt),
 		slog.Int("statusCode", resp.StatusCode),
 	)
 
