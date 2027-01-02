@@ -3,7 +3,7 @@
   "actions/setup-go@v7.1.0": "d8cbb8045d7f43706b9177cceb36c1f91a6644d5",
   "golangci/golangci-lint-action@v10.0.0": "7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6",
   "goreleaser/goreleaser-action@v7.3.0": "a4f02ab5355a589de60d917a659ce617ed19b3de",
-  "peter-evans/create-pull-request@v8.1.6": "9f65713476493cc4f5e5936bffc153e912e103d6",
+  "peter-evans/create-pull-request@v8.1.7": "ed93a59139395e0bda6bede05b747788823fdab4",
   "actions/upload-artifact@v7.0.2": "cf430e030ddbb5b0abf93d22962f4752f3646cd9",
   "actions/download-artifact@v8.0.2": "9000827ccba6bdab643e8b6fd33ac0654aef8333"
 }
